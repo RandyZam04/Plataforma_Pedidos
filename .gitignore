@@ -1,20 +1,17 @@
-# Dependencias y archivos generados por Node.js/TypeScript
-node_modules/
-dist/
-coverage/
-*.tsbuildinfo
 
-# Variables de entorno locales
+# Dependencias
+node_modules/
+**/node_modules/
+
+# Archivos compilados
+dist/
+**/dist/
+
+# Variables de entorno
 .env
 .env.*
 !.env.example
 
-# Registros y archivos temporales
+# Archivos temporales
 *.log
-.cache/
-
-# Configuracion local del editor y del sistema
-.vscode/
-.idea/
 .DS_Store
-Thumbs.db
