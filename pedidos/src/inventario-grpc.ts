@@ -3,11 +3,10 @@ import * as grpc from "@grpc/grpc-js"
 import * as protoLoader from "@grpc/proto-loader"
 
 const INVENTARIO_GRPC = process.env.INVENTARIO_GRPC ?? "localhost:50051";
-const PLAZO_MS = Number(process.env.TIMEOUT_MS ?? 3000);
-
+const PLAZO_MS = Number(process.env.TIMEOUT_MS ?? 2000);
 const definicion = protoLoader.loadSync(path.join(__dirname, "../proto/inventario.proto"), {
-    keepCase: true, //se van a usar los mismos campos del contrato
-    defaults: true, // si un campo llega o no tiene valor, por defecto 0
+    keepCase: true,
+    defaults: true,
 });
 
 const paquete = grpc.loadPackageDefinition(definicion) as any;
@@ -50,7 +49,8 @@ const HTTP_DE: Record<number, number> = {
     [grpc.status.NOT_FOUND]: 404,
     [grpc.status.FAILED_PRECONDITION]: 409,
     [grpc.status.UNAVAILABLE]: 503,
-    [grpc.status.DEADLINE_EXCEEDED]: 504
+    [grpc.status.DEADLINE_EXCEEDED]: 504,
+    [grpc.status.ALREADY_EXISTS]: 422
 };
 
 

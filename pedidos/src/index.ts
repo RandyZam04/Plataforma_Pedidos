@@ -13,13 +13,19 @@ const INVENTARIO_URL = process.env.INVENTARIO_URL ?? "http://localhost:3001";
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 2000);
 const REPORTE_N = Number(process.env.REPORTE_N ?? 8_000_000); //Número de primos a contar para el reporte
 
-interface Pedido{
+interface Pedido {
     id: string;
     sku: string;
     cantidad: number;
-    creadoEn: string,
+    creadoEn: string;
+    clave: string;
 }
-const pedidos : Pedido[] = [];
+
+const pedidos: Pedido[] = [];
+
+const pedidosPorClave = new Map<string, Pedido>();
+
+const clavesEnProceso = new Set<string>();
 
 
 const app = express();
@@ -82,9 +88,9 @@ app.get("/pedidos", (_req: Request, res: Response) =>{
 app.post("/pedidos", async (req: Request, res: Response) => {
     const { sku, cantidad } = req.body ?? {};
 
-    // Validar los datos recibidos
     if (
         typeof sku !== "string" ||
+        !sku.trim() ||
         !Number.isInteger(cantidad) ||
         cantidad <= 0
     ) {
@@ -94,40 +100,75 @@ app.post("/pedidos", async (req: Request, res: Response) => {
         return;
     }
 
+    const clave =
+        req.get("Idempotency-Key")?.trim() || randomUUID();
+
+    const previo = pedidosPorClave.get(clave);
+
+    if (previo) {
+        if (
+            previo.sku !== sku ||
+            previo.cantidad !== cantidad
+        ) {
+            console.warn(
+                `[pedidos] 422 local: clave ${clave} con otros datos`
+            );
+
+            res.status(422).json({
+                error: "La clave ya fue utilizada con otros datos"
+            });
+            return;
+        }
+
+        console.log(
+            `[pedidos] Replay del pedido con clave ${clave}`
+        );
+
+        res.setHeader("Idempotent-Replayed", "true");
+        res.status(201).json(previo);
+        return;
+    }
+
+    if (clavesEnProceso.has(clave)) {
+        console.warn(
+            `[pedidos] 409: clave ${clave} en proceso`
+        );
+
+        res.status(409).json({
+            error: "Ya existe un pedido en proceso con esta clave"
+        });
+        return;
+    }
+
+    clavesEnProceso.add(clave);
+
     const inicio = performance.now();
 
     try {
-        const id = randomUUID();
+        console.log(
+            `[pedidos] Procesando ${clave}: ${sku}, cantidad ${cantidad}`
+        );
+
         await llamarConReintento("reservar", {
             sku,
             cantidad,
-            clave: id
+            clave
         });
-        /*
-        // Reservar stock mediante gRPC
-        const reserva = await llamar<{
-            sku: string;
-            reservado: number;
-            restante: number;
-        }>("reservar", { sku, cantidad });
-        
-        
-        // Registrar el pedido si la reserva fue exitosa
+
         const pedido: Pedido = {
             id: randomUUID(),
             sku,
             cantidad,
-            creadoEn: new Date().toISOString()
+            creadoEn: new Date().toISOString(),
+            clave
         };
-        */
-       const pedido: Pedido = {
-        id, 
-        sku, 
-        cantidad, 
-        creadoEn: new Date().toISOString()
-    };
 
         pedidos.push(pedido);
+        pedidosPorClave.set(clave, pedido);
+
+        console.log(
+            `[pedidos] 201: pedido creado con clave ${clave}`
+        );
 
         res.status(201).json(pedido);
 
@@ -139,13 +180,16 @@ app.post("/pedidos", async (req: Request, res: Response) => {
         const { status, cuerpo } = aHTTP(error);
 
         console.error(
-            "[pedidos] " + cuerpo.error + " " + cuerpo.motivo
+            `[pedidos] ${status} ${cuerpo.error}: ${cuerpo.motivo}`
         );
 
         res.status(status).json({
             ...cuerpo,
             duracionMs
         });
+
+    } finally {
+        clavesEnProceso.delete(clave);
     }
 });
 

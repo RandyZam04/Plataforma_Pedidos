@@ -38,7 +38,6 @@ interface Reserva {
 const esperar = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-//agregamos variable para emular demora de las pausas del docker 
 export const caos = {lentas : 0};
 const reservasHechas = new Map<string, Reserva>();
 export function iniciarGrpc(
@@ -50,7 +49,6 @@ export function iniciarGrpc(
         call: grpc.ServerUnaryCall<SolicitudStock, Stock>,
         callback: grpc.sendUnaryData<Stock>
     ) {
-        //if (retardoMs > 0) await esperar(retardoMs);
         
 
         const sku = call.request.sku;
@@ -71,7 +69,6 @@ export function iniciarGrpc(
         call: grpc.ServerUnaryCall<SolicitudReserva, Reserva>,
         callback: grpc.sendUnaryData<Reserva>
     ) {
-        //if (retardoMs > 0) await esperar(retardoMs);
         let demora = retardoMs;
         if(caos.lentas > 0){
             caos.lentas --;
@@ -80,12 +77,30 @@ export function iniciarGrpc(
         }
         if (demora > 0) await esperar(demora);
 
-        //validamos si la clave ya ha sido registrada
-        //const { sku, cantidad } = call.request;
         const {sku, cantidad, clave} = call.request;
         const previa = reservasHechas.get(clave);
-        if (previa){
-            console.log("clave repetida " + clave + ": se devulve la reserva original");
+
+        if (previa) {
+            if (
+                previa.sku !== sku ||
+                previa.reservado !== cantidad
+            ) {
+                console.warn(
+                    `[inventario] ALREADY_EXISTS: clave ${clave} utilizada con otros datos`
+                );
+
+                callback({
+                    code: grpc.status.ALREADY_EXISTS,
+                    details: "La clave ya fue utilizada con otros datos"
+                });
+
+                return;
+            }
+
+            console.log(
+                `[inventario] Clave repetida ${clave}: se devuelve la reserva original`
+            );
+
             callback(null, previa);
             return;
         }
